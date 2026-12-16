@@ -1,0 +1,7 @@
+.venv/
+.adk/
+__pycache__/
+*.pyc
+.git/
+uv.lock
+**/.env

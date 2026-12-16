@@ -1,0 +1,67 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+steps:
+- id: build
+  name: gcr.io/cloud-builders/docker
+  automapSubstitutions: true
+  args:
+  - build
+  # - '--tag=${_ARTIFACT_REPO_URL}/docs-service:${SHORT_SHA}'
+  # - '--tag=${_ARTIFACT_REPO_URL}/docs-service:${REF_NAME}'
+  - '--tag=${_ARTIFACT_REPO_URL}/docs-service:snapshot'
+  - .
+
+- id: push
+  name: gcr.io/cloud-builders/docker
+  args:
+  - push
+  - ${_ARTIFACT_REPO_URL}/docs-service
+  - --all-tags
+
+- id: deploy
+  name: gcr.io/cloud-builders/gcloud
+  automapSubstitutions: true
+  args:
+  - run
+  - deploy
+  - docs-service
+  - '--image=${_ARTIFACT_REPO_URL}/docs-service:snapshot'
+  - '--port=8080'
+  - '--region=${_REGION}'
+  - '--project=${_PROJECT_ID}'
+
+- id: generate-toolspec
+  name: ghcr.io/astral-sh/uv:python3.14-bookworm-slim
+  args:
+  - uv
+  - run
+  - generate_toolspec.py
+  - toolspec.json
+
+- id: update-registry
+  name: gcr.io/cloud-builders/gcloud
+  automapSubstitutions: true
+  args:
+  - agent-registry
+  - services
+  - update
+  - docs-service
+  - '--project=${_PROJECT_ID}'
+  - '--location=${_REGION}'
+  - '--mcp-server-spec-content=toolspec.json'
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+serviceAccount: ${_SA_EMAIL}
