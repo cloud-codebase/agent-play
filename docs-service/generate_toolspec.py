@@ -18,24 +18,24 @@ import asyncio
 import json
 import sys
 
-from mcp_server import mcp
+from docs_service.mcp_server import mcp
 
 ALLOWED_KEYS = {"name", "description", "inputSchema", "annotations"}
 
 
-async def main() -> None:
+async def build_toolspec() -> str:
     tools = await mcp.get_tools()
     tool_list = []
     for tool in tools.values():
         raw = tool.to_mcp_tool().model_dump(exclude_none=True)
         tool_list.append({k: v for k, v in raw.items() if k in ALLOWED_KEYS})
-    output = json.dumps({"tools": tool_list}, indent=2) + "\n"
+    return json.dumps({"tools": tool_list}, indent=2) + "\n"
+
+
+if __name__ == "__main__":
+    output = asyncio.run(build_toolspec())
     if len(sys.argv) > 1:
         with open(sys.argv[1], "w", encoding="utf-8") as f:
             f.write(output)
     else:
         sys.stdout.write(output)
-
-
-if __name__ == "__main__":
-    asyncio.run(main())

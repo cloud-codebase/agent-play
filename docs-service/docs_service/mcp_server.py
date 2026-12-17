@@ -13,8 +13,9 @@
 # limitations under the License.
 
 from fastmcp import FastMCP
-from customer_docs import query_customer_docs
-from product_docs import query_product_docs
+
+from docs_service.customer_docs import query_customer_docs
+from docs_service.product_docs import query_product_docs
 
 mcp = FastMCP("Documentation MCP Server")
 mcp.tool(query_product_docs)

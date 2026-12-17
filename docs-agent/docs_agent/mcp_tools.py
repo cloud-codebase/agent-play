@@ -14,6 +14,8 @@
 
 """MCP server discovery via Agent Registry and Cloud Run IAM header injection."""
 
+import threading
+import time
 from collections.abc import Callable, Mapping
 from typing import Any
 from urllib.parse import urlparse
@@ -40,6 +42,13 @@ from google.oauth2 import id_token
 
 from .config import Config
 
+# GCP OIDC ID tokens are valid for 60 minutes; cache for 50 minutes so
+# X-Serverless-Authorization stays stable for ADK's MCP session & tool-list caches.
+_OIDC_TOKEN_TTL_SECONDS = 3000.0
+_TOOL_LIST_CACHE_TTL_SECONDS = 300.0
+_OIDC_TOKEN_CACHE: dict[str, tuple[str, float]] = {}
+_OIDC_TOKEN_LOCK = threading.Lock()
+
 
 def _origin_from_url(url: str) -> str:
     parsed = urlparse(url)
@@ -47,24 +56,34 @@ def _origin_from_url(url: str) -> str:
 
 
 def _fetch_oidc_token(audience: str) -> str:
-    """Fetches an OIDC ID token for Cloud Run IAM (roles/run.invoker).
+    """Fetches (and caches) an OIDC ID token for Cloud Run IAM (roles/run.invoker).
 
     Uses metadata server / Agent Identity unbound ID tokens in cloud runtimes
     (bind_id_token=False since McpToolset connects to standard *.run.app URLs
     over regular TLS rather than *.mtls.run.app), and falls back to user ADC
     `id_token` during local `adk web` development.
     """
-    auth_req = Request()
-    try:
-        return id_token.fetch_id_token(auth_req, audience, bind_id_token=False)
-    except DefaultCredentialsError:
-        credentials, _ = google.auth.default()
-        if not credentials.valid:
-            credentials.refresh(auth_req)
-        user_id_token = getattr(credentials, "id_token", None)
-        if user_id_token:
-            return user_id_token
-        raise
+    with _OIDC_TOKEN_LOCK:
+        now = time.monotonic()
+        cached = _OIDC_TOKEN_CACHE.get(audience)
+        if cached is not None and cached[1] > now:
+            return cached[0]
+
+        auth_req = Request()
+        try:
+            token = id_token.fetch_id_token(auth_req, audience, bind_id_token=False)
+        except DefaultCredentialsError:
+            credentials, _ = google.auth.default()
+            if not credentials.valid:
+                credentials.refresh(auth_req)
+            user_id_token = getattr(credentials, "id_token", None)
+            if user_id_token:
+                token = user_id_token
+            else:
+                raise
+
+        _OIDC_TOKEN_CACHE[audience] = (token, now + _OIDC_TOKEN_TTL_SECONDS)
+        return token
 
 
 def _extract_gemini_enterprise_token(
@@ -176,11 +195,11 @@ def load_mcp_toolsets(cfg: Config) -> list[McpToolset]:
             location=cfg.location,
             header_provider=header_provider,
         )
-        toolsets.append(
-            server_registry.get_mcp_toolset(
-                server["name"],
-                continue_uri=cfg.oauth_continue_uri,
-            )
+        toolset = server_registry.get_mcp_toolset(
+            server["name"],
+            continue_uri=cfg.oauth_continue_uri,
         )
+        toolset._tool_list_cache_ttl_seconds = _TOOL_LIST_CACHE_TTL_SECONDS
+        toolsets.append(toolset)
 
     return toolsets

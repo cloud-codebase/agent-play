@@ -18,6 +18,8 @@ steps:
   automapSubstitutions: true
   args:
   - build
+  - '--network=cloudbuild'
+  - '--build-arg=UV_EXTRA_INDEX_URL=${_PYTHON_REPO_URL}'
   # - '--tag=${_ARTIFACT_REPO_URL}/orchestrator-agent:${SHORT_SHA}'
   # - '--tag=${_ARTIFACT_REPO_URL}/orchestrator-agent:${REF_NAME}'
   - '--tag=${_ARTIFACT_REPO_URL}/orchestrator-agent:snapshot'
@@ -33,12 +35,22 @@ steps:
 - id: update-reasoning-engine
   name: ghcr.io/astral-sh/uv:python3.14-bookworm-slim
   automapSubstitutions: true
+  env:
+  - UV_KEYRING_PROVIDER=subprocess
+  entrypoint: sh
   args:
-  - uv
-  - run
-  - deploy.py
-  - '--reasoning-engine=${_AGENT_ENGINE_ID}'
-  - ${_ARTIFACT_REPO_URL}/orchestrator-agent:snapshot
+  - -c
+  - |
+    set -e
+    uv tool install keyring --with keyrings.google-artifactregistry-auth
+    export PATH="/root/.local/bin:$$PATH"
+    REPO="${_PYTHON_REPO_URL}"
+    REPO="$${REPO#https://}"
+    REPO="$${REPO#oauth2accesstoken@}"
+    REPO="$${REPO%/}"
+    REPO="$${REPO%/simple}"
+    export UV_EXTRA_INDEX_URL="https://oauth2accesstoken@$${REPO}/simple/"
+    uv run deploy.py "--reasoning-engine=${_AGENT_ENGINE_ID}" "${_ARTIFACT_REPO_URL}/orchestrator-agent:snapshot"
 
 options:
   logging: CLOUD_LOGGING_ONLY

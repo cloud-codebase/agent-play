@@ -14,8 +14,13 @@
 
 """FastAPI entrypoint serving both ADK Reasoning Engine and A2A HTTP+JSON endpoints."""
 
+import functools
 import os
 from pathlib import Path
+from typing import Any
+
+import httpx2
+import httpx2
 
 from a2a.server.agent_execution import RequestContext
 from a2a.server.request_handlers import DefaultRequestHandler
@@ -40,6 +45,10 @@ from google.adk.cli.utils.service_factory import (
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.protobuf.json_format import ParseDict
+from opentelemetry import propagate, trace
+from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
+
+from cloudtracelog import setup_logging
 
 APP_NAME = "docs_agent"
 BASE_DIR = Path(__file__).resolve().parent
@@ -99,7 +108,7 @@ def _build_a2a_runner(
     memory_service_uri: str | None,
 ) -> Runner:
     """Constructs the ADK Runner used by A2aAgentExecutor."""
-    from docs_agent import root_agent
+    from docs_agent import app as docs_app
 
     session_service = (
         create_session_service_from_options(
@@ -114,15 +123,50 @@ def _build_a2a_runner(
         memory_service_uri=memory_service_uri,
     )
     return Runner(
-        app_name=APP_NAME,
-        agent=root_agent,
+        app=docs_app,
         session_service=session_service,
         memory_service=memory_service,
     )
 
 
+def _instrument_httpx2_tracing() -> None:
+    """Propagates OTel trace context on outbound httpx2.AsyncClient requests (MCP SDK 2.x)."""
+    if getattr(httpx2.AsyncClient.send, "_otel_trace_wrapped", False):
+        return
+
+    original_send = httpx2.AsyncClient.send
+    tracer = trace.get_tracer("docs_agent.httpx2")
+
+    @functools.wraps(original_send)
+    async def _traced_send(
+        self: httpx2.AsyncClient,
+        request: httpx2.Request,
+        *args: Any,
+        **kwargs: Any,
+    ) -> httpx2.Response:
+        with tracer.start_as_current_span(
+            f"{request.method} {request.url.path}",
+            kind=trace.SpanKind.CLIENT,
+            attributes={
+                "http.request.method": request.method,
+                "url.full": str(request.url),
+            },
+        ) as span:
+            carrier: dict[str, str] = {}
+            propagate.inject(carrier)
+            for key, value in carrier.items():
+                request.headers[key] = value
+            response = await original_send(self, request, *args, **kwargs)
+            span.set_attribute("http.response.status_code", response.status_code)
+            return response
+
+    _traced_send._otel_trace_wrapped = True  # type: ignore[attr-defined]
+    httpx2.AsyncClient.send = _traced_send  # type: ignore[method-assign]
+
+
 def create_app() -> FastAPI:
     """Creates the FastAPI app serving ADK Reasoning Engine and A2A REST routes."""
+    setup_logging(app_loggers=["docs_agent", "server", "agent_card", "google_adk"])
     session_service_uri = os.environ.get("SESSION_SERVICE_URI")
     memory_service_uri = os.environ.get("MEMORY_SERVICE_URI")
 
@@ -135,6 +179,11 @@ def create_app() -> FastAPI:
         otel_to_cloud=True,
         gemini_enterprise_app_name=APP_NAME,
     )
+
+    httpx_instrumentor = HTTPXClientInstrumentor()
+    if not httpx_instrumentor.is_instrumented_by_opentelemetry:
+        httpx_instrumentor.instrument()
+    _instrument_httpx2_tracing()
 
     agent_card = ParseDict(build_agent_card_dict(_resolve_a2a_url()), AgentCard())
     executor = A2aAgentExecutor(

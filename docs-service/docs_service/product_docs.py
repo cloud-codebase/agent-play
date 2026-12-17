@@ -12,14 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from typing import Optional
 
-from config import config
-from docs_common import DocumentationQueryResponse, execute_search
+from docs_service.config import config
+from docs_service.docs_common import DocumentationQueryResponse, execute_search
 
 
 async def query_product_docs(
-    query: str = "", generate_summary: Optional[bool] = False
+    query: str = "", generate_summary: bool | None = False
 ) -> DocumentationQueryResponse:
     """
     Queries the product documentation.
@@ -36,4 +35,5 @@ async def query_product_docs(
         serving_config=config.product_documentation_serving_config,
         query=query,
         generate_summary=generate_summary,
+        search_type="product_docs",
     )

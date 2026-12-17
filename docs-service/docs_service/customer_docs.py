@@ -12,13 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from typing import Optional
 
 from fastmcp.server.dependencies import get_http_headers
 from google.oauth2.credentials import Credentials
 
-from config import config
-from docs_common import DocumentationQueryResponse, execute_search
+from docs_service.config import config
+from docs_service.docs_common import DocumentationQueryResponse, execute_search
 
 
 def _extract_user_credentials() -> Credentials:
@@ -32,7 +31,7 @@ def _extract_user_credentials() -> Credentials:
 
 
 async def query_customer_docs(
-    query: str = "", generate_summary: Optional[bool] = False
+    query: str = "", generate_summary: bool | None = False
 ) -> DocumentationQueryResponse:
     """
     Queries the customer documentation (such as customer invoices) using the end-user's identity for ACL enforcement.
@@ -51,4 +50,5 @@ async def query_customer_docs(
         query=query,
         generate_summary=generate_summary,
         credentials=user_credentials,
+        search_type="customer_docs",
     )

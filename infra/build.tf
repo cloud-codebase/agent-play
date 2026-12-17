@@ -71,3 +71,30 @@ resource "google_artifact_registry_repository_iam_member" "containers_readers" {
   role       = "roles/artifactregistry.reader"
   member     = each.key
 }
+
+resource "google_artifact_registry_repository" "python" {
+  project       = data.google_project.project.project_id
+  location      = var.region
+  repository_id = "python"
+  description   = "Private Python package repository"
+  format        = "PYTHON"
+  depends_on    = [google_project_service.project]
+}
+
+resource "google_artifact_registry_repository_iam_member" "python_writers" {
+  for_each   = toset(local.repository_writers)
+  project    = data.google_project.project.project_id
+  location   = google_artifact_registry_repository.python.location
+  repository = google_artifact_registry_repository.python.name
+  role       = "roles/artifactregistry.writer"
+  member     = each.key
+}
+
+resource "google_artifact_registry_repository_iam_member" "python_readers" {
+  for_each   = toset(var.dev_principals)
+  project    = data.google_project.project.project_id
+  location   = google_artifact_registry_repository.python.location
+  repository = google_artifact_registry_repository.python.name
+  role       = "roles/artifactregistry.reader"
+  member     = each.key
+}

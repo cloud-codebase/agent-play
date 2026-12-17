@@ -13,15 +13,28 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
 # - UV_COMPILE_BYTECODE=1: Compile .py to .pyc for faster startup times
 # - UV_PYTHON_DOWNLOADS=0: Use the base image's system Python interpreter
+# - UV_KEYRING_PROVIDER=subprocess: Authenticate to Artifact Registry via GCP ADC
 ENV UV_COMPILE_BYTECODE=1 \
-    UV_PYTHON_DOWNLOADS=0
+    UV_PYTHON_DOWNLOADS=0 \
+    UV_KEYRING_PROVIDER=subprocess \
+    PATH="/root/.local/bin:$PATH"
+
+RUN uv tool install keyring --with keyrings.google-artifactregistry-auth
 
 WORKDIR /app
 
 # 1. Install third-party dependencies first for optimal layer caching.
 #    This layer only rebuilds when pyproject.toml changes.
+ARG UV_EXTRA_INDEX_URL
 COPY pyproject.toml ./
-RUN uv sync --no-install-project --no-dev --no-cache
+RUN if [ -n "$UV_EXTRA_INDEX_URL" ]; then \
+        REPO="${UV_EXTRA_INDEX_URL#https://}"; \
+        REPO="${REPO#oauth2accesstoken@}"; \
+        REPO="${REPO%/}"; \
+        REPO="${REPO%/simple}"; \
+        export UV_EXTRA_INDEX_URL="https://oauth2accesstoken@${REPO}/simple/"; \
+    fi \
+    && uv sync --no-install-project --no-dev --no-cache
 
 # 2. Copy the application source code.
 COPY . /app

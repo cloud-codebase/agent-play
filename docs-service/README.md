@@ -26,6 +26,7 @@ gcloud builds submit \
   --service-account="projects/${PROJECT_ID}/serviceAccounts/cloudbuild@${PROJECT_ID}.iam.gserviceaccount.com" \
   --substitutions="\
 _ARTIFACT_REPO_URL=${REGION}-docker.pkg.dev/${PROJECT_ID}/containers,\
+_PYTHON_REPO_URL=https://${REGION}-python.pkg.dev/${PROJECT_ID}/python/,\
 _REGION=${REGION},\
 _PROJECT_ID=${PROJECT_ID}" \
   .

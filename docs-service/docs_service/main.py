@@ -13,17 +13,35 @@
 # limitations under the License.
 
 import asyncio
+import logging
 
-from config import config
-from mcp_server import mcp
+from opentelemetry.instrumentation.asgi import OpenTelemetryMiddleware
+from starlette.middleware import Middleware
+
+from cloudtracelog import setup_logging, setup_tracing
+from docs_service.config import config
+from docs_service.mcp_server import mcp
+
+logger = logging.getLogger(__name__)
 
 if __name__ == "__main__":
-    # logger.info(f"Starting MCP server on port {os.getenv('PORT', 8080)}")
+    setup_logging(
+        project_id=config.project_id,
+        app_loggers=["docs_service", "__main__", "fastmcp"],
+        logger_levels={"mcp": "INFO"},
+    )
+    setup_tracing(
+        service_name="docs-service",
+        project_id=config.project_id,
+    )
+    logger.info(f"Starting MCP server on port {config.port}")
     asyncio.run(
         mcp.run_async(
             transport="streamable-http",
             host="0.0.0.0",
             port=config.port,
             stateless_http=True,
+            middleware=[Middleware(OpenTelemetryMiddleware)],
+            uvicorn_config={"log_config": None},
         )
     )

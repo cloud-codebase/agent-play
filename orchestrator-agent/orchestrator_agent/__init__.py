@@ -12,7 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from .agent import root_agent
+from cloudtracelog import setup_logging
+
+from .agent import app, root_agent
 from .config import config
 
-__all__ = ["config", "root_agent"]
+setup_logging(app_loggers=["orchestrator_agent", "google_adk"])
+
+__all__ = ["app", "config", "root_agent"]

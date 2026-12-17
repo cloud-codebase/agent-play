@@ -15,23 +15,28 @@
 from dataclasses import dataclass
 from os import getenv
 
+from dotenv import load_dotenv
+
 
 @dataclass
 class Config:
-    port: str
+    project_id: str | None
+    port: int
     product_documentation_serving_config: str
     customer_documentation_serving_config: str
 
 
 def load_config() -> Config:
+    load_dotenv()
     return Config(
-        port=getenv("PORT", "8080"),
+        port=int(getenv("PORT", "8080")),
         product_documentation_serving_config=getenv(
             "PRODUCT_DOCUMENTATION_SERVING_CONFIG", ""
         ),
         customer_documentation_serving_config=getenv(
             "CUSTOMER_DOCUMENTATION_SERVING_CONFIG", ""
         ),
+        project_id=getenv("PROJECT_ID") or None,
     )
 
 

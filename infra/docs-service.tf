@@ -21,6 +21,8 @@ locals {
     "roles/aiplatform.user",
     "roles/discoveryengine.viewer",
     "roles/logging.logWriter",
+    "roles/cloudtrace.agent",
+    "roles/telemetry.tracesWriter",
   ]
   docs_sa_users = [
     "serviceAccount:${google_service_account.cloudbuild.email}"
@@ -89,6 +91,14 @@ resource "google_cloud_run_v2_service" "docs_service" {
       env {
         name  = "CUSTOMER_DOCUMENTATION_SERVING_CONFIG"
         value = "${google_discovery_engine_search_engine.customer_documentation.id}/servingConfigs/default_search"
+      }
+      env {
+        name  = "PROJECT_ID"
+        value = var.project_id
+      }
+      env {
+        name  = "LOG_LEVEL"
+        value = "DEBUG"
       }
     }
   }

@@ -15,21 +15,30 @@
 from typing import Final
 
 from google.adk.agents import BaseAgent, LlmAgent
+from google.adk.apps.app import App, EventsCompactionConfig
+from google.adk.apps.llm_event_summarizer import LlmEventSummarizer
 from google.adk.models import Gemini
-from google.genai.types import HttpRetryOptions
+from google.genai.types import (
+    GenerateContentConfig,
+    HttpRetryOptions,
+    ThinkingConfig,
+    ThinkingLevel,
+)
 
+from .callbacks import (
+    after_agent_log,
+    after_tool_log,
+    before_agent_log,
+    before_tool_log,
+)
 from .config import config
 from .mcp_tools import load_mcp_toolsets
-
-MODEL: Final[str] = "gemini-3.8-flash"
 
 DESCRIPTION: Final[str] = (
     "The documentation agent that provides the answers grounded in company-wide documentation."
 )
 
-INSTRUCTION: Final[
-    str
-] = """
+INSTRUCTION: Final[str] = """
 You are the documentation agent that provides the answers grounded in company-wide documentation.
 
 # INPUT SANITATION
@@ -45,13 +54,11 @@ You are the documentation agent that provides the answers grounded in company-wi
 - Out-of-Scope: anything not in-scope, including conventional talks, coding tasks, math etc.
 
 # TOOL CALLING PROTOCOL
-- **User intent & tool matching**: Detect user intent and select one or more tools that may provide
-  answer to the query.
-- **Parallel Execution**: Formulate queries and concurrently call qualified tools in a single
-  parallel batch within data retrieval turn. You can call same tool with up to two different queries.
-- **Data retrieval turns**: You MUST not run more than TWO data retrieval turns. Run subsequent 
-  turns with different queries and/or tools only if previous turn did not provide accurate answer
-  to the user question.
+- **Parallel batching in turn 1**: Plan your search queries upfront and issue up to 3 focused
+  tool calls **concurrently in a single turn** (e.g. one query per distinct sub-topic requested).
+- **Prefer 1 retrieval turn (max 2)**: Stop after ONE retrieval turn if the returned chunks
+  already answer the question. Only run a second turn if a specific sub-question had no relevant
+  results—NEVER re-query the same topic with slightly rephrased keywords.
 
 # GROUNDING & REFERENCES
 - Every answer, link or reference MUST be grounded in valid tool result. NEVER invent unverified
@@ -69,7 +76,7 @@ docs_agent: LlmAgent = LlmAgent(
     description=DESCRIPTION,
     instruction=INSTRUCTION,
     model=Gemini(
-        model=MODEL,
+        model="gemini-3.5-flash-lite",
         retry_options=HttpRetryOptions(
             initial_delay=1,
             attempts=3,
@@ -79,7 +86,39 @@ docs_agent: LlmAgent = LlmAgent(
             "location": config.genai_model_location,
         },
     ),
+    generate_content_config=GenerateContentConfig(
+        temperature=0,
+        thinking_config=ThinkingConfig(
+            thinking_level=ThinkingLevel.LOW,
+        ),
+    ),
     tools=[*load_mcp_toolsets(config)],
+    before_agent_callback=before_agent_log,
+    after_agent_callback=after_agent_log,
+    before_tool_callback=before_tool_log,
+    after_tool_callback=after_tool_log,
 )
 
 root_agent: BaseAgent = docs_agent
+
+app = App(
+    name="docs_agent",
+    root_agent=docs_agent,
+    events_compaction_config=EventsCompactionConfig(
+        compaction_interval=5,
+        overlap_size=1,
+        summarizer=LlmEventSummarizer(
+            llm=Gemini(
+                model="gemini-3.5-flash-lite",
+                retry_options=HttpRetryOptions(
+                    initial_delay=1,
+                    attempts=3,
+                    http_status_codes=[408, 429, 500, 502, 503, 504],
+                ),
+                client_kwargs={
+                    "location": config.genai_model_location,
+                },
+            )
+        ),
+    ),
+)

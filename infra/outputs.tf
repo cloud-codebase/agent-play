@@ -51,3 +51,8 @@ output "orchestrator_agent_effective_identity" {
   description = "SPIFFE Agent Identity principal assigned to orchestrator-agent"
   value       = local.orchestrator_agent_principal
 }
+
+output "python_artifact_repo_url" {
+  description = "Private Python Artifact Registry Simple Index URL (for uv with keyring)"
+  value       = "https://oauth2accesstoken@${google_artifact_registry_repository.python.location}-python.pkg.dev/${data.google_project.project.project_id}/${google_artifact_registry_repository.python.repository_id}/simple/"
+}

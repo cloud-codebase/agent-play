@@ -67,6 +67,48 @@ resource "google_vertex_ai_reasoning_engine" "orchestrator_agent" {
     }
   }
 
+  context_spec {
+    memory_bank_config {
+      generation_config {
+        model = "projects/${data.google_project.project.project_id}/locations/${var.multi_region}/publishers/google/models/gemini-3.8-flash"
+        generation_trigger_config {
+          generation_rule {
+            idle_duration       = "300s"
+            overlap_event_count = 1
+          }
+        }
+      }
+
+      ttl_config {
+        default_ttl = "7776000s" # 90 days
+      }
+
+      customization_configs {
+        memory_topics {
+          managed_memory_topic {
+            managed_topic_enum = "USER_PERSONAL_INFO"
+          }
+        }
+        memory_topics {
+          managed_memory_topic {
+            managed_topic_enum = "USER_PREFERENCES"
+          }
+        }
+        memory_topics {
+          managed_memory_topic {
+            managed_topic_enum = "EXPLICIT_INSTRUCTIONS"
+          }
+        }
+        memory_topics {
+          custom_memory_topic {
+            label       = "user_interest_areas"
+            description = "User's role, projects, products, and recurring technical or business interest areas. Exclude customer invoice numbers, billing amounts, pricing, payment details, and confidential customer document contents."
+          }
+        }
+      }
+    }
+  }
+
   lifecycle {
     ignore_changes = [
       spec[0].container_spec,

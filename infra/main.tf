@@ -21,6 +21,7 @@ locals {
     "iap.googleapis.com",
     "aiplatform.googleapis.com",
     "cloudtrace.googleapis.com",
+    "telemetry.googleapis.com",
     "discoveryengine.googleapis.com",
     "apphub.googleapis.com", # cloud console observability in agent engine
     "run.googleapis.com",

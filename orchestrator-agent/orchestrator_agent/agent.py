@@ -15,13 +15,26 @@
 from typing import Final
 
 from google.adk.agents import BaseAgent, LlmAgent
+from google.adk.apps.app import App, EventsCompactionConfig
+from google.adk.apps.llm_event_summarizer import LlmEventSummarizer
 from google.adk.models import Gemini
-from google.genai.types import HttpRetryOptions
+from google.adk.tools import load_memory
+from google.genai.types import (
+    GenerateContentConfig,
+    HttpRetryOptions,
+    ThinkingConfig,
+    ThinkingLevel,
+)
 
 from .a2a_agents import load_a2a_agent_tools
+from .callbacks import (
+    after_agent_log,
+    after_tool_log,
+    before_agent_log,
+    before_tool_log,
+)
 from .config import config
-
-MODEL: Final[str] = "gemini-3.8-flash"
+from .memory import ingest_turn_to_memory, load_user_profile_memory
 
 DESCRIPTION: Final[str] = (
     "Orchestrator assistant that helps users with daily business tasks by coordinating "
@@ -56,13 +69,17 @@ by coordinating your available specialist agents and tools.
   private tokens), politely warn them not to paste secrets into chat.
 
 # ORCHESTRATION PROTOCOL
-- **Intent matching & decomposition**: Identify what the user needs. For multi-part requests,
-  break the work into focused sub-tasks and pass clear, self-contained queries with relevant
-  context to each specialist or tool.
-- **Parallel execution**: When sub-tasks are independent, invoke the relevant tools/specialists
-  in parallel in a single turn.
-- **Bounded retries**: Do not run more than THREE orchestration rounds per user turn. Only run
-  a follow-up round if earlier results are incomplete or unlock a required next step.
+- **Single-round delegation first**: Aim to resolve the user's request in ONE orchestration round.
+  - **Same specialist**: Consolidate closely related sub-questions for the same specialist into a
+    single, well-structured request (e.g. a numbered list of exact questions to answer) instead of
+    making multiple sequential calls to that specialist.
+  - **Parallel execution**: When a request spans multiple independent specialists/tools—or
+    genuinely separate, unrelated sub-topics—emit ALL tool calls together in the **same** turn so
+    they execute concurrently. Never serialize independent lookups across multiple turns.
+- **Strict follow-up limit**: Run at most TWO orchestration rounds per user turn (default: ONE).
+  Only issue a second round if the first round revealed a concrete new dependency (e.g. a specific
+  entity or identifier needed for a follow-up lookup) or missed a distinct sub-question. NEVER
+  re-query the same specialist just to rephrase or broaden a topic it already answered.
 - **Clarify sparingly**: Proceed directly when intent is reasonably clear. Ask a brief clarifying
   question only when ambiguity would lead to the wrong specialist or materially wrong output.
 - **Fail closed on specialist errors or empty results**: If a specialist or tool fails, times
@@ -78,6 +95,14 @@ by coordinating your available specialist agents and tools.
 - When combining outputs from multiple specialists or tools, synthesize them into one coherent
   response and preserve important references/links returned by specialists.
 
+# MEMORY
+- Use `load_memory` when the user references prior conversations, ongoing projects, or personal
+  preferences that are not already present in the current session.
+- Treat memory strictly as user preferences and interaction context—NEVER as a substitute for
+  delegating to specialist agents for product documentation, technical procedures, or customer
+  documents/invoices.
+{user_memory_profile?}
+
 # FORMATTING
 - Standard clean Markdown only.
 - Tone: professional, concise, and helpful.
@@ -89,7 +114,7 @@ orchestrator_agent: LlmAgent = LlmAgent(
     description=DESCRIPTION,
     instruction=INSTRUCTION,
     model=Gemini(
-        model=MODEL,
+        model="gemini-3.8-flash",
         retry_options=HttpRetryOptions(
             initial_delay=1,
             attempts=3,
@@ -98,8 +123,39 @@ orchestrator_agent: LlmAgent = LlmAgent(
         client_kwargs={
             "location": config.genai_model_location,
         },
+        generate_content_config=GenerateContentConfig(
+            thinking_config=ThinkingConfig(
+                thinking_level=ThinkingLevel.LOW,
+            ),
+        ),
     ),
-    tools=[*load_a2a_agent_tools(config)],
+    tools=[load_memory, *load_a2a_agent_tools(config)],
+    before_agent_callback=[before_agent_log, load_user_profile_memory],
+    after_agent_callback=[ingest_turn_to_memory, after_agent_log],
+    before_tool_callback=before_tool_log,
+    after_tool_callback=after_tool_log,
 )
 
 root_agent: BaseAgent = orchestrator_agent
+
+app = App(
+    name="orchestrator_agent",
+    root_agent=orchestrator_agent,
+    events_compaction_config=EventsCompactionConfig(
+        compaction_interval=5,
+        overlap_size=1,
+        summarizer=LlmEventSummarizer(
+            llm=Gemini(
+                model="gemini-3.5-flash-lite",
+                retry_options=HttpRetryOptions(
+                    initial_delay=1,
+                    attempts=3,
+                    http_status_codes=[408, 429, 500, 502, 503, 504],
+                ),
+                client_kwargs={
+                    "location": config.genai_model_location,
+                },
+            )
+        ),
+    ),
+)

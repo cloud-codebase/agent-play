@@ -18,6 +18,8 @@ steps:
   automapSubstitutions: true
   args:
   - build
+  - '--network=cloudbuild'
+  - '--build-arg=UV_EXTRA_INDEX_URL=${_PYTHON_REPO_URL}'
   # - '--tag=${_ARTIFACT_REPO_URL}/docs-service:${SHORT_SHA}'
   # - '--tag=${_ARTIFACT_REPO_URL}/docs-service:${REF_NAME}'
   - '--tag=${_ARTIFACT_REPO_URL}/docs-service:snapshot'
@@ -44,11 +46,23 @@ steps:
 
 - id: generate-toolspec
   name: ghcr.io/astral-sh/uv:python3.14-bookworm-slim
+  automapSubstitutions: true
+  env:
+  - UV_KEYRING_PROVIDER=subprocess
+  entrypoint: sh
   args:
-  - uv
-  - run
-  - generate_toolspec.py
-  - toolspec.json
+  - -c
+  - |
+    set -e
+    uv tool install keyring --with keyrings.google-artifactregistry-auth
+    export PATH="/root/.local/bin:$$PATH"
+    REPO="${_PYTHON_REPO_URL}"
+    REPO="$${REPO#https://}"
+    REPO="$${REPO#oauth2accesstoken@}"
+    REPO="$${REPO%/}"
+    REPO="$${REPO%/simple}"
+    export UV_EXTRA_INDEX_URL="https://oauth2accesstoken@$${REPO}/simple/"
+    uv run generate_toolspec.py toolspec.json
 
 - id: update-registry
   name: gcr.io/cloud-builders/gcloud
